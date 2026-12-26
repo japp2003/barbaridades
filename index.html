@@ -16646,8 +16646,12 @@ function drawScene(view, S) {
     var d = Math.round(t * 100), m = Math.floor(d / 6000), r = d % 6000, s = Math.floor(r / 100), c = r % 100;
     return m + ':' + (s < 10 ? '0' : '') + s + ',' + (c < 10 ? '0' : '') + c;
   }
-  function bestKey() { return 'gpa-best-' + st.len + '-' + st.topics.slice().sort().join('.'); }
-  function getBest() { var v = parseFloat(store.get(bestKey())); return isNaN(v) ? null : v; }
+  function bestKey(old) { return 'gpa-best-' + st.len + '-' + (old ? '' : st.lvl + '-') + st.topics.slice().sort().join('.'); }
+  function getBest() {
+    var v = parseFloat(store.get(bestKey()));
+    if (isNaN(v) && st.lvl === 'n') v = parseFloat(store.get(bestKey(true)));   /* récords de antes de separar por nivel */
+    return isNaN(v) ? null : v;
+  }
 
 
 
@@ -16757,12 +16761,31 @@ function drawScene(view, S) {
     box.innerHTML = '📊 Tus resultados se envían a tu profe <b>sin tu nombre</b> (clase ' + safe(classCode) + '). <button class="link" id="share-off" type="button">Dejar de enviar</button>';
     $('share-off').addEventListener('click', function () { classCode = ''; store.set('gpa-clase', ''); renderShareInfo(); });
   }
+  /* clave secreta del profe (solo en su dispositivo): hace falta para poner a cero la clase */
+  function teacherKey() {
+    var k = store.get('gpa-tkey');
+    if (!/^[a-f0-9]{32}$/.test(k || '')) {
+      var a = new Uint8Array(16); window.crypto.getRandomValues(a);
+      k = Array.prototype.map.call(a, function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+      store.set('gpa-tkey', k);
+    }
+    return k;
+  }
+  function classPost(code, action) {
+    return fetch(statsBase() + '/clase/' + code + '/' + action, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ k: teacherKey() }) });
+  }
+  /* la clase queda ligada al primer dispositivo de profe que la usa */
+  function claimClass(code) {
+    if (!statsBase()) return Promise.resolve();
+    return classPost(code, 'reclamar').catch(function () { /* sin conexión: se reintenta la próxima vez */ });
+  }
   function loadOverview() {
     var code = $('t-clase').value.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16), body = $('ov-body');
     if (!statsBase()) { body.innerHTML = '<p class="hintp">La vista general solo funciona en la versión de GitHub Pages (japp2003.github.io/barbaridades).</p>'; return; }
     if (code.length < 4) { body.innerHTML = '<p class="hintp">Elige un código de clase de 4 a 16 letras o números.</p>'; return; }
     store.set('gpa-tclase', code); $('t-clase').value = code;
     body.innerHTML = '<p class="hintp">Cargando…</p>';
+    claimClass(code);
     fetch(statsBase() + '/clase/' + code).then(function (r) { return r.json(); }).then(function (a) {
       if (!a || !a.r) { body.innerHTML = '<p class="hintp">Aún no hay resultados con el código <b>' + safe(code) + '</b>. Comparte el enlace de clase con tus alumnos y vuelve a pulsar «Ver resultados».</p>'; return; }
       var rows = Object.keys(a.t || {}).filter(function (k) { return TOPICS[k] && a.t[k][1] >= 1; }).sort(function (x, y) { return a.t[x][0] / a.t[x][1] - a.t[y][0] / a.t[y][1]; });
@@ -16786,6 +16809,7 @@ function drawScene(view, S) {
     var code = $('t-clase').value.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16), b = $('ov-copy');
     if (code.length < 4) { $('ov-body').innerHTML = '<p class="hintp">Escribe primero un código de clase de 4 a 16 letras o números.</p>'; return; }
     store.set('gpa-tclase', code);
+    claimClass(code);
     var url = '';
     try { url = window.location.href.split('#')[0] + '#clase-' + code; } catch (e) { url = '#clase-' + code; }
     var ok = function () { b.textContent = '¡Enlace copiado!'; setTimeout(function () { b.textContent = 'Copiar enlace de clase'; }, 1600); };
@@ -16795,7 +16819,12 @@ function drawScene(view, S) {
     var code = $('t-clase').value.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 16);
     if (code.length < 4 || !statsBase()) return;
     if (window.confirm && !window.confirm('¿Poner a cero los resultados de la clase ' + code + '?')) return;
-    fetch(statsBase() + '/clase/' + code + '/reiniciar', { method: 'POST', headers: { 'Content-Type': 'text/plain' } }).then(loadOverview, loadOverview);
+    var warn = function (t) { $('ov-body').innerHTML = '<p class="hintp">' + t + '</p>'; };
+    claimClass(code).then(function () { return classPost(code, 'reiniciar'); }).then(function (r) {
+      if (r.ok) loadOverview();
+      else if (r.status === 403) warn('Esta clase solo se puede poner a cero desde el dispositivo del profe que la creó. Si has cambiado de dispositivo, usa un código de clase nuevo.');
+      else warn('No se ha podido poner a cero. Prueba de nuevo en un momento.');
+    }).catch(function () { warn('No se ha podido conectar con el servidor. Prueba de nuevo en un momento.'); });
   });
 
   /* ---------- fallos guardados (para practicarlos después) ---------- */
@@ -17044,7 +17073,7 @@ function drawScene(view, S) {
   function updateStart() {
     var best = getBest(), n = st.topics.length;
     $('best').innerHTML = n === 0 ? 'Elige al menos un tema.' :
-      (best === null ? 'Aún no tienes tiempo con esta selección.' : 'Tu mejor tiempo con esta selección: <b>' + fmt2(best) + '</b>');
+      (best === null ? 'Aún no tienes tiempo con esta selección y nivel.' : 'Tu mejor tiempo con esta selección y nivel: <b>' + fmt2(best) + '</b>');
     $('go').disabled = n === 0;
     $('code').value = codeStr();
     renderLock();
@@ -17414,14 +17443,51 @@ function drawScene(view, S) {
   $('mode-duel').addEventListener('click', function () { setMode('duel'); });
 
   function cfgNow() { return { t: st.topics.filter(function (k) { return k !== 'mis'; }), l: st.len, v: st.lvl }; }
+  /* lo que publica cada jugador viene de fuera: se convierte a los tipos esperados antes de usarlo o pintarlo */
+  function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function numIn(x, max) { x = Number(x); return isFinite(x) ? Math.max(0, Math.min(max, x)) : 0; }
+  function cleanCfg(c) {
+    if (!c || typeof c !== 'object') return null;
+    return {
+      t: (Array.isArray(c.t) ? c.t : []).filter(function (k) { return typeof k === 'string' && own(TOPICS, k); }),
+      l: LENS.some(function (L) { return L.m === c.l; }) ? c.l : 1000,
+      v: typeof c.v === 'string' && own(LV, c.v) ? c.v : 'n'
+    };
+  }
+  function cleanRep(r) {
+    if (!r || typeof r !== 'object') return null;
+    var b = {};
+    if (r.b && typeof r.b === 'object') Object.keys(r.b).forEach(function (k) {
+      var e = r.b[k];
+      if (own(TOPICS, k) && Array.isArray(e)) { var n = numIn(e[1], 9999); b[k] = [Math.min(n, numIn(e[0], 9999)), n]; }
+    });
+    return { b: b, m: (Array.isArray(r.m) ? r.m : []).slice(0, 6).map(function (q) { return String(q).slice(0, 120); }) };
+  }
+  function cleanPresence(p) {
+    p = p && typeof p === 'object' ? p : {};
+    return {
+      nick: cleanName(p.nick), obs: !!p.obs, rdy: !!p.rdy,
+      ph: p.ph === 'race' || p.ph === 'end' ? p.ph : 'lobby',
+      d: numIn(p.d, 1e5), v: numIn(p.v, 1000),
+      fin: p.fin === -1 ? -1 : numIn(p.fin, 1e6) || null,
+      ok: numIn(p.ok, 9999), n: numIn(p.n, 9999), okc: numIn(p.okc, 9999),
+      go: p.go ? String(p.go).slice(0, 40) : null, seed: numIn(p.seed, 4294967295),
+      cfg: cleanCfg(p.cfg), gcfg: cleanCfg(p.gcfg),
+      plist: (Array.isArray(p.plist) ? p.plist : []).slice(0, MAXP).map(String),
+      rep: cleanRep(p.rep)
+    };
+  }
+  function roomPeers() {
+    return D.nr.peers().map(function (p) { return { peer: p.peer, isMe: p.isMe, kind: p.kind, presence: cleanPresence(p.presence) }; });
+  }
   function players() {
     if (!D.nr) return [];
-    return D.nr.peers().filter(function (p) { return p.kind !== 'agent' && p.presence && p.presence.nick && !p.presence.obs; })
+    return roomPeers().filter(function (p) { return p.kind !== 'agent' && p.presence && p.presence.nick && !p.presence.obs; })
       .sort(function (a, b) { return a.peer < b.peer ? -1 : a.peer > b.peer ? 1 : 0; });
   }
   function watchers() {
     if (!D.nr) return [];
-    return D.nr.peers().filter(function (p) { return p.presence && p.presence.nick && p.presence.obs; })
+    return roomPeers().filter(function (p) { return p.presence.nick && p.presence.obs; })
       .sort(function (a, b) { return a.peer < b.peer ? -1 : a.peer > b.peer ? 1 : 0; });
   }
   /* quien elige temas: el profe si hay uno en la sala; si no, el primer jugador */
@@ -17792,6 +17858,7 @@ function drawScene(view, S) {
     if (race && race.duel) { duelBackToLobby(); show('s-start'); }
     else if (race && race.mode === 'practice' && practiceKeys().length) startRace({ mode: 'practice' });
     else if (race && race.mode === 'reto') startRace({ mode: 'reto' });
+    else if (race && race.mode === 'sim') startRace({ mode: 'sim' });
     else startRace();
   });
   $('menu').addEventListener('click', function () {

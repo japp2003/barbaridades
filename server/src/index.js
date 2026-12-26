@@ -14,7 +14,7 @@ function origenValido(origin) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    const cl = url.pathname.match(/^\/clase\/([a-z0-9]{4,16})(\/reiniciar)?$/);
+    const cl = url.pathname.match(/^\/clase\/([a-z0-9]{4,16})(\/reiniciar|\/reclamar)?$/);
     if (cl) {
       const cors = {
         'Access-Control-Allow-Origin': request.headers.get('Origin') || '',
@@ -59,11 +59,23 @@ export class Room {
   async clase(request) {
     const url = new URL(request.url);
     const json = (o, st) => new Response(JSON.stringify(o), { status: st || 200, headers: { 'Content-Type': 'application/json' } });
-    let agg = (await this.state.storage.get('agg')) || { t: {}, m: {}, r: 0, c: {}, desde: Date.now() };
-    if (url.pathname.endsWith('/reiniciar') && request.method === 'POST') {
-      await this.state.storage.delete('agg');
+    /* La clase queda ligada a la clave del primer profe que la reclama; sin esa clave no se puede borrar.
+       Solo se guarda su huella (SHA-256). */
+    const accion = (url.pathname.match(/\/(reiniciar|reclamar)$/) || [])[1];
+    if (accion) {
+      if (request.method !== 'POST') return json({ error: 'método' }, 405);
+      let k;
+      try { k = JSON.parse((await request.text()).slice(0, 200)).k; } catch (e) { /* sin clave */ }
+      if (typeof k !== 'string' || !/^[a-f0-9]{32}$/.test(k)) return json({ error: 'clave' }, 403);
+      const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(k)));
+      const huella = [...h].map((x) => x.toString(16).padStart(2, '0')).join('');
+      const guardada = await this.state.storage.get('profe');
+      if (accion === 'reclamar' && !guardada) await this.state.storage.put('profe', huella);
+      else if (guardada !== huella) return json({ error: 'clave' }, 403);
+      if (accion === 'reiniciar') await this.state.storage.delete('agg');
       return json({ ok: true });
     }
+    let agg = (await this.state.storage.get('agg')) || { t: {}, m: {}, r: 0, c: {}, desde: Date.now() };
     if (request.method === 'GET') return json(agg);
     if (request.method !== 'POST') return json({ error: 'método' }, 405);
     let b;
