@@ -146,7 +146,7 @@
       function ko(code) { if (done) return; done = true; clearTimeout(timer); try { ws.close(); } catch (e) { /* nada */ } reject(fail(code)); }
 
       var nr = {
-        via: 'servidor propio',
+        via: 'servidor propio', max: 40,
         presence: function (patch) {
           var k;
           for (k in patch) mine[k] = patch[k];
@@ -177,6 +177,7 @@
         if (ev.data === 'pong') { lastPong = Date.now(); return; }
         var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
         if (!m) return;
+        if (m.t === 'llena') { ko('sala_llena'); return; }
         if (m.t === 'hola') {
           myId = m.id; snap = m.s || {}; delete snap[myId];
           if (!done) {

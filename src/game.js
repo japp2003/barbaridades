@@ -900,8 +900,9 @@
   });
 
 
-  /* ---------- carrera online (2 a 8 jugadores) ---------- */
-  var MAXP = 8;
+  /* ---------- carrera online (hasta 40 jugadores; 8 con el respaldo PeerJS) ---------- */
+  var MAXP = 40;   /* con el servidor propio */
+  function maxP() { return D.nr && D.nr.max ? Math.min(MAXP, D.nr.max) : 8; }
   var roomNS = null;
   var D = { mode: 'solo', nr: null, code: '', nick: store.get('gpa-nick') || '', unsub: null, ph: 'lobby', ready: false,
             seen: {}, track: {} };
@@ -956,8 +957,13 @@
       rep: cleanRep(p.rep)
     };
   }
+  /* se recalcula solo cuando cambia algo en la sala (con una clase entera, hacerlo en cada fotograma sería lento) */
+  var RP = null, RPnr = null, RPat = 0;
   function roomPeers() {
-    return D.nr.peers().map(function (p) { return { peer: p.peer, isMe: p.isMe, kind: p.kind, presence: cleanPresence(p.presence) }; });
+    var now = performance.now();
+    if (RP && RPnr === D.nr && now - RPat < 1000) return RP;
+    RPnr = D.nr; RPat = now;
+    return RP = D.nr.peers().map(function (p) { return { peer: p.peer, isMe: p.isMe, kind: p.kind, presence: cleanPresence(p.presence) }; });
   }
   function players() {
     if (!D.nr) return [];
@@ -1029,8 +1035,9 @@
     $('d-code').textContent = D.code;
     var list = players(), me = null, i;
     for (i = 0; i < list.length; i++) if (list[i].isMe) me = list[i];
-    var inGame = !!me && list.indexOf(me) < MAXP, host = list[0], owner = cfgOwner();
-    var shown = list.slice(0, MAXP);
+    var inGame = !!me && list.indexOf(me) < maxP(), host = list[0], owner = cfgOwner();
+    var shown = list.slice(0, maxP());
+    $('players').classList.toggle('many', shown.length > 8);
     $('players').innerHTML = shown.map(function (p) {
       var pr = p.presence;
       return '<li class="' + (pr.rdy ? 'rdy' : '') + '"><span>' + safe(pr.nick) + (p.isMe ? ' <small>(tú)</small>' : '') + (owner && p.peer === owner.peer ? ' <small>· elige los temas</small>' : '') + '</span><small>' + (pr.ph && pr.ph !== 'lobby' ? 'en carrera' : pr.rdy ? 'listo' : 'esperando…') + '</small></li>';
@@ -1042,9 +1049,13 @@
       (owner && !owner.isMe ? ' (los elige ' + safe(owner.presence.nick) + ')' : '');
     $('d-report').hidden = !D.obs;
     $('ready').hidden = !!D.obs;
+    $('d-start').hidden = !D.obs;
     if (D.obs) {
-      $('d-report-body').innerHTML = reportHTML(list.slice(0, MAXP), true);
-      $('d-status').innerHTML = list.length < 2 ? 'Pásales el código ' + D.code + ' a tus alumnos. Salen cuando todos pulsen «Estoy listo».' : 'Alumnos listos: ' + list.filter(function (p) { return p.presence.rdy; }).length + ' de ' + Math.min(list.length, MAXP) + '.';
+      $('d-report-body').innerHTML = reportHTML(list.slice(0, maxP()), true);
+      $('d-status').innerHTML = list.length < 2 ? 'Pásales el código ' + D.code + ' a tus alumnos. Cuando pulsen «Estoy listo», tú das la salida.' : 'Alumnos listos: ' + readyNow().length + ' de ' + Math.min(list.length, maxP()) + '. Los que no estén listos se quedan esperando a la siguiente.';
+      var nr0 = readyNow().length;
+      $('d-start').disabled = nr0 < 2 || !owner || !owner.isMe || !cfgNow().t.length;
+      $('d-start').textContent = nr0 < 2 ? 'Dar la salida' : 'Dar la salida (' + nr0 + ' listos)';
       var np0 = D.nr.peers().length;
       $('d-diag').textContent = 'Conectados en la sala: ' + np0 + (D.nr.via ? ' · ' + D.nr.via : '');
       $('picker').style.opacity = owner && !owner.isMe ? .5 : '';
@@ -1052,8 +1063,9 @@
     }
     var waiting = shown.filter(function (p) { return !p.presence.rdy; });
     var msg;
-    if (list.length && !inGame) msg = 'La sala está llena (máximo ' + MAXP + ' jugadores).';
-    else if (shown.length < 2) msg = (D.ready ? 'Estás listo. ' : 'Pulsa «Estoy listo». ') + 'Pásale el código ' + D.code + ' a quien quiera jugar (hasta ' + MAXP + ').';
+    if (list.length && !inGame) msg = 'La sala está llena (máximo ' + maxP() + ' jugadores).';
+    else if (shown.length < 2 && !ws.length) msg = (D.ready ? 'Estás listo. ' : 'Pulsa «Estoy listo». ') + 'Pásale el código ' + D.code + ' a quien quiera jugar (hasta ' + maxP() + ').';
+    else if (ws.length) msg = D.ready ? 'Estás listo. ' + safe(ws[0].presence.nick) + ' dará la salida.' : 'Pulsa «Estoy listo». La salida la da ' + safe(ws[0].presence.nick) + '.';
     else if (!D.ready) msg = 'Cuando estés listo, pulsa el botón. Salís todos a la vez cuando todos estéis listos.';
     else if (waiting.length) msg = 'Listos: ' + (shown.length - waiting.length) + ' de ' + shown.length + '. Falta: ' + waiting.map(function (p) { return safe(p.presence.nick); }).join(', ') + '.';
     else msg = 'Salimos…';
@@ -1066,6 +1078,7 @@
   }
 
   function onPeersChange() {
+    RP = null;
     var list = players(), me = null, i;
     for (i = 0; i < list.length; i++) {
       var p = list[i], pr = p.presence, tr = D.track[p.peer];
@@ -1073,10 +1086,11 @@
       if (p.isMe) me = p;
     }
     renderLobby();
+    if (race && race.duel && race.endShown) duelResult();
     if (!me) return;
-    var shown = list.slice(0, MAXP);
+    var shown = list.slice(0, maxP());
     if (shown.indexOf(me) < 0) return;
-    var host = list[0];
+    var host = cfgOwner();   /* da la salida el profe si lo hay; si no, el primer jugador */
     if (!(host.peer in D.seen)) D.seen[host.peer] = host.presence.go || null;
     // el anfitrión decide la salida cuando todos están listos y en el vestíbulo
     if (host.isMe && D.ph === 'lobby' && D.ready && shown.length >= 2 &&
@@ -1101,8 +1115,14 @@
         }
       }
     }
-    if (race && race.duel && race.endShown) duelResult();
   }
+  /* el profe da la salida a los que están listos, sin esperar al resto */
+  function readyNow() { return players().slice(0, maxP()).filter(function (p) { return p.presence.rdy && p.presence.ph === 'lobby'; }); }
+  $('d-start').addEventListener('click', function () {
+    var o = cfgOwner(), l = D.nr && D.obs ? readyNow() : [];
+    if (l.length < 2 || !o || !o.isMe) return;
+    D.nr.presence({ go: String(Date.now()) + Math.floor(Math.random() * 1e6), seed: Math.floor(Math.random() * 4294967295), gcfg: cfgNow(), plist: l.map(function (p) { return p.peer; }) });
+  });
 
   function launchDuel(cfg, seed, plist, myPid) {
     var names = {};
@@ -1129,7 +1149,8 @@
       renderLobby(); onPeersChange();
     } catch (e) {
       D.nr = null;
-      err.textContent = 'No se ha podido entrar en la sala (' + (e && e.code ? e.code : 'error') + '). Prueba otra vez.';
+      if (e && e.code === 'sala_llena') err.textContent = 'La sala ' + code + ' está llena.';
+      else err.textContent = 'No se ha podido entrar en la sala (' + (e && e.code ? e.code : 'error') + '). Prueba otra vez.';
     }
     $('join').disabled = false;
     renderLobby();
@@ -1163,7 +1184,7 @@
     });
   }
   function duelTick(now) {
-    if (!D.nr || now - race.lastPush < 330) return;
+    if (!D.nr || now - race.lastPush < (race.pids.length > 8 ? 1000 : 330)) return;
     race.lastPush = now;
     D.nr.presence({ d: Math.round(race.dist), v: Math.round(race.v), ok: race.log.filter(function (x) { return x.ok; }).length, n: race.log.length });
   }
@@ -1182,10 +1203,11 @@
 
   /* estado de cada rival: { pid, name, d, fin, gone } */
   function rivalsNow() {
-    var out = [], t = performance.now();
+    var out = [], t = performance.now(), byId = {};
+    players().forEach(function (p) { byId[p.peer] = p; });
     race.pids.forEach(function (id) {
       if (id === race.myPid) return;
-      var p = peerById(id), name = race.pnames[id] || 'Jugador';
+      var p = byId[id], name = race.pnames[id] || 'Jugador';
       if (!p) { out.push({ pid: id, name: name, gone: true, d: 0, fin: null }); return; }
       var pr = p.presence;
       if (pr.fin === -1) { out.push({ pid: id, name: name, gone: true, d: 0, fin: null, ab: true }); return; }
@@ -1318,7 +1340,7 @@
       roomNS = {   /* primero el servidor propio; si no responde, PeerJS */
         join: async function (name) {
           if (window.RoomWS && window.ROOM_WS_URL) {
-            try { return await window.RoomWS.join(name); } catch (e) { /* respaldo */ }
+            try { return await window.RoomWS.join(name); } catch (e) { if (e && e.code === 'sala_llena') throw e; /* si no, respaldo */ }
           }
           if (window.PeerRoom && window.Peer) return window.PeerRoom.join(name);
           var er = new Error('sin_servidor'); er.code = 'sin_servidor'; throw er;

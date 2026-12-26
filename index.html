@@ -236,6 +236,7 @@ sup:has(.frac) { top: -.7em; }
 #d-code { font-variant-numeric: tabular-nums; color: var(--ink); letter-spacing: .06em; }
 .players { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .players li { display: flex; justify-content: space-between; gap: 10px; padding: 9px 12px; border: 1.5px solid var(--line); border-radius: 6px; font-weight: 600; }
+.players.many { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
 .players li.rdy { border-color: var(--accent); }
 .players li small { color: var(--muted); font-weight: 500; }
 .rival { margin-top: 10px; color: var(--hud-ink); font-size: .95rem; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
@@ -299,7 +300,7 @@ table.rep th { font-size: .78rem; text-transform: uppercase; letter-spacing: .06
 @media print {
   body.print-report .wrap > *:not(#s-start), body.print-report .intro, body.print-report .modebar, body.print-report #picker,
   body.print-report .launch, body.print-report .rules, body.print-report details, body.print-report #extras,
-  body.print-report #d-join, body.print-report #ready, body.print-report #d-print, body.print-report .top { display: none !important; }
+  body.print-report #d-join, body.print-report #ready, body.print-report #d-start, body.print-report #d-print, body.print-report .top { display: none !important; }
 }
 .mtx { display: inline-grid; gap: 1px 10px; vertical-align: middle; padding: 2px 8px; margin: 0 2px; border-left: 2px solid currentColor; border-right: 2px solid currentColor; border-radius: 8px; text-align: center; line-height: 1.25; }
 .mtx.det { border-radius: 0; }
@@ -383,7 +384,7 @@ body:not(.teacher-mode) .tonly { display: none !important; }
       <div class="modebar" id="modebar">
         <div class="seg two" id="mode" role="radiogroup" aria-label="Modo de juego">
           <button type="button" role="radio" id="mode-solo" aria-checked="true"><b>Individual</b><small>Tú contra el reloj</small></button>
-          <button type="button" role="radio" id="mode-duel" aria-checked="false"><b>Online</b><small>2 a 8 jugadores, cada uno en su casa</small></button>
+          <button type="button" role="radio" id="mode-duel" aria-checked="false"><b>Online</b><small>Con amigos o con toda la clase</small></button>
         </div>
       </div>
       <div class="seg three extras" id="extras" role="group" aria-label="Práctica">
@@ -412,13 +413,13 @@ body:not(.teacher-mode) .tonly { display: none !important; }
       <div class="duelbox" id="duelbox" hidden>
         <div id="d-join">
           <h2>Carrera online</h2>
-          <p class="hintp">Uno crea un código de sala y se lo pasa a los demás (hasta 8). Todos escribís el mismo código y salís a la vez, con las mismas preguntas. Quien va por detrás recibe rebufo: hasta un 12 % más de velocidad si el líder le saca ventaja.</p>
+          <p class="hintp">Uno crea un código de sala y se lo pasa a los demás (hasta 40). Todos escribís el mismo código y salís a la vez, con las mismas preguntas. Quien va por detrás recibe rebufo: hasta un 12 % más de velocidad si el líder le saca ventaja.</p>
           <div class="dform">
             <label>Tu nombre<input id="nick" type="text" maxlength="14" autocomplete="off" placeholder="Ej.: Lucía"></label>
             <label>Código de sala<input id="roomcode" type="text" maxlength="12" autocomplete="off" placeholder="Ej.: k7x2" autocapitalize="none"></label>
           </div>
           <div class="rooms" id="rooms" hidden></div>
-          <label class="chk tonly"><input type="checkbox" id="obs"> Soy el profe: no juego, solo miro la sala y veo el informe de cada alumno (y elijo los temas)</label>
+          <label class="chk tonly"><input type="checkbox" id="obs"> Soy el profe: no juego, solo miro la sala y veo el informe de cada alumno (elijo los temas y doy la salida)</label>
           <div class="drow">
             <button class="btn" id="newcode" type="button">Crear código</button>
             <button class="go small" id="join" type="button">Entrar a la sala</button>
@@ -432,6 +433,7 @@ body:not(.teacher-mode) .tonly { display: none !important; }
           <p class="hintp" id="d-status" aria-live="polite"></p>
           <p class="hintp" id="d-diag"></p>
           <button class="go" id="ready" type="button">Estoy listo</button>
+          <button class="go" id="d-start" type="button" hidden>Dar la salida</button>
           <div class="report" id="d-report" hidden>
             <h3>Informe de la clase</h3>
             <div id="d-report-body"></div>
@@ -16242,7 +16244,7 @@ var CURSOS = [
       function ko(code) { if (done) return; done = true; clearTimeout(timer); try { ws.close(); } catch (e) { /* nada */ } reject(fail(code)); }
 
       var nr = {
-        via: 'servidor propio',
+        via: 'servidor propio', max: 40,
         presence: function (patch) {
           var k;
           for (k in patch) mine[k] = patch[k];
@@ -16273,6 +16275,7 @@ var CURSOS = [
         if (ev.data === 'pong') { lastPong = Date.now(); return; }
         var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
         if (!m) return;
+        if (m.t === 'llena') { ko('sala_llena'); return; }
         if (m.t === 'hola') {
           myId = m.id; snap = m.s || {}; delete snap[myId];
           if (!done) {
@@ -17421,8 +17424,9 @@ function drawScene(view, S) {
   });
 
 
-  /* ---------- carrera online (2 a 8 jugadores) ---------- */
-  var MAXP = 8;
+  /* ---------- carrera online (hasta 40 jugadores; 8 con el respaldo PeerJS) ---------- */
+  var MAXP = 40;   /* con el servidor propio */
+  function maxP() { return D.nr && D.nr.max ? Math.min(MAXP, D.nr.max) : 8; }
   var roomNS = null;
   var D = { mode: 'solo', nr: null, code: '', nick: store.get('gpa-nick') || '', unsub: null, ph: 'lobby', ready: false,
             seen: {}, track: {} };
@@ -17477,8 +17481,13 @@ function drawScene(view, S) {
       rep: cleanRep(p.rep)
     };
   }
+  /* se recalcula solo cuando cambia algo en la sala (con una clase entera, hacerlo en cada fotograma sería lento) */
+  var RP = null, RPnr = null, RPat = 0;
   function roomPeers() {
-    return D.nr.peers().map(function (p) { return { peer: p.peer, isMe: p.isMe, kind: p.kind, presence: cleanPresence(p.presence) }; });
+    var now = performance.now();
+    if (RP && RPnr === D.nr && now - RPat < 1000) return RP;
+    RPnr = D.nr; RPat = now;
+    return RP = D.nr.peers().map(function (p) { return { peer: p.peer, isMe: p.isMe, kind: p.kind, presence: cleanPresence(p.presence) }; });
   }
   function players() {
     if (!D.nr) return [];
@@ -17550,8 +17559,9 @@ function drawScene(view, S) {
     $('d-code').textContent = D.code;
     var list = players(), me = null, i;
     for (i = 0; i < list.length; i++) if (list[i].isMe) me = list[i];
-    var inGame = !!me && list.indexOf(me) < MAXP, host = list[0], owner = cfgOwner();
-    var shown = list.slice(0, MAXP);
+    var inGame = !!me && list.indexOf(me) < maxP(), host = list[0], owner = cfgOwner();
+    var shown = list.slice(0, maxP());
+    $('players').classList.toggle('many', shown.length > 8);
     $('players').innerHTML = shown.map(function (p) {
       var pr = p.presence;
       return '<li class="' + (pr.rdy ? 'rdy' : '') + '"><span>' + safe(pr.nick) + (p.isMe ? ' <small>(tú)</small>' : '') + (owner && p.peer === owner.peer ? ' <small>· elige los temas</small>' : '') + '</span><small>' + (pr.ph && pr.ph !== 'lobby' ? 'en carrera' : pr.rdy ? 'listo' : 'esperando…') + '</small></li>';
@@ -17563,9 +17573,13 @@ function drawScene(view, S) {
       (owner && !owner.isMe ? ' (los elige ' + safe(owner.presence.nick) + ')' : '');
     $('d-report').hidden = !D.obs;
     $('ready').hidden = !!D.obs;
+    $('d-start').hidden = !D.obs;
     if (D.obs) {
-      $('d-report-body').innerHTML = reportHTML(list.slice(0, MAXP), true);
-      $('d-status').innerHTML = list.length < 2 ? 'Pásales el código ' + D.code + ' a tus alumnos. Salen cuando todos pulsen «Estoy listo».' : 'Alumnos listos: ' + list.filter(function (p) { return p.presence.rdy; }).length + ' de ' + Math.min(list.length, MAXP) + '.';
+      $('d-report-body').innerHTML = reportHTML(list.slice(0, maxP()), true);
+      $('d-status').innerHTML = list.length < 2 ? 'Pásales el código ' + D.code + ' a tus alumnos. Cuando pulsen «Estoy listo», tú das la salida.' : 'Alumnos listos: ' + readyNow().length + ' de ' + Math.min(list.length, maxP()) + '. Los que no estén listos se quedan esperando a la siguiente.';
+      var nr0 = readyNow().length;
+      $('d-start').disabled = nr0 < 2 || !owner || !owner.isMe || !cfgNow().t.length;
+      $('d-start').textContent = nr0 < 2 ? 'Dar la salida' : 'Dar la salida (' + nr0 + ' listos)';
       var np0 = D.nr.peers().length;
       $('d-diag').textContent = 'Conectados en la sala: ' + np0 + (D.nr.via ? ' · ' + D.nr.via : '');
       $('picker').style.opacity = owner && !owner.isMe ? .5 : '';
@@ -17573,8 +17587,9 @@ function drawScene(view, S) {
     }
     var waiting = shown.filter(function (p) { return !p.presence.rdy; });
     var msg;
-    if (list.length && !inGame) msg = 'La sala está llena (máximo ' + MAXP + ' jugadores).';
-    else if (shown.length < 2) msg = (D.ready ? 'Estás listo. ' : 'Pulsa «Estoy listo». ') + 'Pásale el código ' + D.code + ' a quien quiera jugar (hasta ' + MAXP + ').';
+    if (list.length && !inGame) msg = 'La sala está llena (máximo ' + maxP() + ' jugadores).';
+    else if (shown.length < 2 && !ws.length) msg = (D.ready ? 'Estás listo. ' : 'Pulsa «Estoy listo». ') + 'Pásale el código ' + D.code + ' a quien quiera jugar (hasta ' + maxP() + ').';
+    else if (ws.length) msg = D.ready ? 'Estás listo. ' + safe(ws[0].presence.nick) + ' dará la salida.' : 'Pulsa «Estoy listo». La salida la da ' + safe(ws[0].presence.nick) + '.';
     else if (!D.ready) msg = 'Cuando estés listo, pulsa el botón. Salís todos a la vez cuando todos estéis listos.';
     else if (waiting.length) msg = 'Listos: ' + (shown.length - waiting.length) + ' de ' + shown.length + '. Falta: ' + waiting.map(function (p) { return safe(p.presence.nick); }).join(', ') + '.';
     else msg = 'Salimos…';
@@ -17587,6 +17602,7 @@ function drawScene(view, S) {
   }
 
   function onPeersChange() {
+    RP = null;
     var list = players(), me = null, i;
     for (i = 0; i < list.length; i++) {
       var p = list[i], pr = p.presence, tr = D.track[p.peer];
@@ -17594,10 +17610,11 @@ function drawScene(view, S) {
       if (p.isMe) me = p;
     }
     renderLobby();
+    if (race && race.duel && race.endShown) duelResult();
     if (!me) return;
-    var shown = list.slice(0, MAXP);
+    var shown = list.slice(0, maxP());
     if (shown.indexOf(me) < 0) return;
-    var host = list[0];
+    var host = cfgOwner();   /* da la salida el profe si lo hay; si no, el primer jugador */
     if (!(host.peer in D.seen)) D.seen[host.peer] = host.presence.go || null;
     // el anfitrión decide la salida cuando todos están listos y en el vestíbulo
     if (host.isMe && D.ph === 'lobby' && D.ready && shown.length >= 2 &&
@@ -17622,8 +17639,14 @@ function drawScene(view, S) {
         }
       }
     }
-    if (race && race.duel && race.endShown) duelResult();
   }
+  /* el profe da la salida a los que están listos, sin esperar al resto */
+  function readyNow() { return players().slice(0, maxP()).filter(function (p) { return p.presence.rdy && p.presence.ph === 'lobby'; }); }
+  $('d-start').addEventListener('click', function () {
+    var o = cfgOwner(), l = D.nr && D.obs ? readyNow() : [];
+    if (l.length < 2 || !o || !o.isMe) return;
+    D.nr.presence({ go: String(Date.now()) + Math.floor(Math.random() * 1e6), seed: Math.floor(Math.random() * 4294967295), gcfg: cfgNow(), plist: l.map(function (p) { return p.peer; }) });
+  });
 
   function launchDuel(cfg, seed, plist, myPid) {
     var names = {};
@@ -17650,7 +17673,8 @@ function drawScene(view, S) {
       renderLobby(); onPeersChange();
     } catch (e) {
       D.nr = null;
-      err.textContent = 'No se ha podido entrar en la sala (' + (e && e.code ? e.code : 'error') + '). Prueba otra vez.';
+      if (e && e.code === 'sala_llena') err.textContent = 'La sala ' + code + ' está llena.';
+      else err.textContent = 'No se ha podido entrar en la sala (' + (e && e.code ? e.code : 'error') + '). Prueba otra vez.';
     }
     $('join').disabled = false;
     renderLobby();
@@ -17684,7 +17708,7 @@ function drawScene(view, S) {
     });
   }
   function duelTick(now) {
-    if (!D.nr || now - race.lastPush < 330) return;
+    if (!D.nr || now - race.lastPush < (race.pids.length > 8 ? 1000 : 330)) return;
     race.lastPush = now;
     D.nr.presence({ d: Math.round(race.dist), v: Math.round(race.v), ok: race.log.filter(function (x) { return x.ok; }).length, n: race.log.length });
   }
@@ -17703,10 +17727,11 @@ function drawScene(view, S) {
 
   /* estado de cada rival: { pid, name, d, fin, gone } */
   function rivalsNow() {
-    var out = [], t = performance.now();
+    var out = [], t = performance.now(), byId = {};
+    players().forEach(function (p) { byId[p.peer] = p; });
     race.pids.forEach(function (id) {
       if (id === race.myPid) return;
-      var p = peerById(id), name = race.pnames[id] || 'Jugador';
+      var p = byId[id], name = race.pnames[id] || 'Jugador';
       if (!p) { out.push({ pid: id, name: name, gone: true, d: 0, fin: null }); return; }
       var pr = p.presence;
       if (pr.fin === -1) { out.push({ pid: id, name: name, gone: true, d: 0, fin: null, ab: true }); return; }
@@ -17839,7 +17864,7 @@ function drawScene(view, S) {
       roomNS = {   /* primero el servidor propio; si no responde, PeerJS */
         join: async function (name) {
           if (window.RoomWS && window.ROOM_WS_URL) {
-            try { return await window.RoomWS.join(name); } catch (e) { /* respaldo */ }
+            try { return await window.RoomWS.join(name); } catch (e) { if (e && e.code === 'sala_llena') throw e; /* si no, respaldo */ }
           }
           if (window.PeerRoom && window.Peer) return window.PeerRoom.join(name);
           var er = new Error('sin_servidor'); er.code = 'sin_servidor'; throw er;

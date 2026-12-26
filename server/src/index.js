@@ -3,7 +3,8 @@
    repiten entre sí su "presencia" (nombre, distancia, velocidad...). Solo se envían cambios. */
 
 const ORIGENES = ['https://japp2003.github.io', 'http://localhost', 'http://127.0.0.1'];
-const MAX_JUGADORES = 16;
+const MAX_CONEXIONES = 44;   /* 40 jugadores y algún profe mirando */
+const AGRUPAR_MS = 200;      /* los cambios se reenvían juntos: con una clase entera, uno a uno serían miles por segundo */
 const MAX_MENSAJE = 4000;
 
 function origenValido(origin) {
@@ -42,6 +43,8 @@ export default {
 export class Room {
   constructor(state, env) {
     this.state = state;
+    this.pend = {};
+    this.reloj = null;
     this.state.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
 
@@ -107,7 +110,13 @@ export class Room {
   async fetch(request) {
     if (new URL(request.url).pathname.startsWith('/clase/')) return this.clase(request);
     const vivos = this.state.getWebSockets().length;
-    if (vivos >= MAX_JUGADORES) return new Response('Sala llena', { status: 409 });
+    if (vivos >= MAX_CONEXIONES) {   /* se avisa por el propio socket: el navegador no deja leer un error HTTP aquí */
+      const [c, s] = Object.values(new WebSocketPair());
+      s.accept();
+      s.send(JSON.stringify({ t: 'llena' }));
+      s.close(1000, 'llena');
+      return new Response(null, { status: 101, webSocket: c });
+    }
     let n = (await this.state.storage.get('n')) || 0;
     n += 1;
     await this.state.storage.put('n', n);
@@ -129,6 +138,12 @@ export class Room {
     }
   }
 
+  vaciar() {
+    clearTimeout(this.reloj); this.reloj = null;
+    const d = this.pend; this.pend = {};
+    if (Object.keys(d).length) this.difundir({ t: 'd', d });
+  }
+
   async webSocketMessage(ws, mensaje) {
     if (typeof mensaje !== 'string' || mensaje.length > MAX_MENSAJE) return;
     let m;
@@ -139,12 +154,15 @@ export class Room {
     const p = a.p || {};
     for (const k of Object.keys(m.patch).slice(0, 30)) p[k] = m.patch[k];
     try { ws.serializeAttachment({ id: a.id, p }); } catch (e) { /* estado demasiado grande: se reenvía igualmente */ }
-    this.difundir({ t: 'd', d: { [a.id]: m.patch } }, ws);
+    this.pend[a.id] = Object.assign(this.pend[a.id] || {}, m.patch);
+    if (m.patch.go || m.patch.fin) this.vaciar();   /* salidas y llegadas, al momento */
+    else if (!this.reloj) this.reloj = setTimeout(() => this.vaciar(), AGRUPAR_MS);
   }
 
   async webSocketClose(ws) {
     const a = ws.deserializeAttachment();
     try { ws.close(); } catch (e) { /* nada */ }
+    if (a && a.id) delete this.pend[a.id];
     if (a && a.id) this.difundir({ t: 'x', id: a.id }, ws);
   }
 

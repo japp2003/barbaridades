@@ -231,6 +231,7 @@ sup:has(.frac) { top: -.7em; }
 #d-code { font-variant-numeric: tabular-nums; color: var(--ink); letter-spacing: .06em; }
 .players { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .players li { display: flex; justify-content: space-between; gap: 10px; padding: 9px 12px; border: 1.5px solid var(--line); border-radius: 6px; font-weight: 600; }
+.players.many { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
 .players li.rdy { border-color: var(--accent); }
 .players li small { color: var(--muted); font-weight: 500; }
 .rival { margin-top: 10px; color: var(--hud-ink); font-size: .95rem; display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
@@ -294,7 +295,7 @@ table.rep th { font-size: .78rem; text-transform: uppercase; letter-spacing: .06
 @media print {
   body.print-report .wrap > *:not(#s-start), body.print-report .intro, body.print-report .modebar, body.print-report #picker,
   body.print-report .launch, body.print-report .rules, body.print-report details, body.print-report #extras,
-  body.print-report #d-join, body.print-report #ready, body.print-report #d-print, body.print-report .top { display: none !important; }
+  body.print-report #d-join, body.print-report #ready, body.print-report #d-start, body.print-report #d-print, body.print-report .top { display: none !important; }
 }
 .mtx { display: inline-grid; gap: 1px 10px; vertical-align: middle; padding: 2px 8px; margin: 0 2px; border-left: 2px solid currentColor; border-right: 2px solid currentColor; border-radius: 8px; text-align: center; line-height: 1.25; }
 .mtx.det { border-radius: 0; }

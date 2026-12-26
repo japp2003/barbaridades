@@ -31,7 +31,7 @@
       <div class="modebar" id="modebar">
         <div class="seg two" id="mode" role="radiogroup" aria-label="Modo de juego">
           <button type="button" role="radio" id="mode-solo" aria-checked="true"><b>Individual</b><small>Tú contra el reloj</small></button>
-          <button type="button" role="radio" id="mode-duel" aria-checked="false"><b>Online</b><small>2 a 8 jugadores, cada uno en su casa</small></button>
+          <button type="button" role="radio" id="mode-duel" aria-checked="false"><b>Online</b><small>Con amigos o con toda la clase</small></button>
         </div>
       </div>
       <div class="seg three extras" id="extras" role="group" aria-label="Práctica">
@@ -60,13 +60,13 @@
       <div class="duelbox" id="duelbox" hidden>
         <div id="d-join">
           <h2>Carrera online</h2>
-          <p class="hintp">Uno crea un código de sala y se lo pasa a los demás (hasta 8). Todos escribís el mismo código y salís a la vez, con las mismas preguntas. Quien va por detrás recibe rebufo: hasta un 12 % más de velocidad si el líder le saca ventaja.</p>
+          <p class="hintp">Uno crea un código de sala y se lo pasa a los demás (hasta 40). Todos escribís el mismo código y salís a la vez, con las mismas preguntas. Quien va por detrás recibe rebufo: hasta un 12 % más de velocidad si el líder le saca ventaja.</p>
           <div class="dform">
             <label>Tu nombre<input id="nick" type="text" maxlength="14" autocomplete="off" placeholder="Ej.: Lucía"></label>
             <label>Código de sala<input id="roomcode" type="text" maxlength="12" autocomplete="off" placeholder="Ej.: k7x2" autocapitalize="none"></label>
           </div>
           <div class="rooms" id="rooms" hidden></div>
-          <label class="chk tonly"><input type="checkbox" id="obs"> Soy el profe: no juego, solo miro la sala y veo el informe de cada alumno (y elijo los temas)</label>
+          <label class="chk tonly"><input type="checkbox" id="obs"> Soy el profe: no juego, solo miro la sala y veo el informe de cada alumno (elijo los temas y doy la salida)</label>
           <div class="drow">
             <button class="btn" id="newcode" type="button">Crear código</button>
             <button class="go small" id="join" type="button">Entrar a la sala</button>
@@ -80,6 +80,7 @@
           <p class="hintp" id="d-status" aria-live="polite"></p>
           <p class="hintp" id="d-diag"></p>
           <button class="go" id="ready" type="button">Estoy listo</button>
+          <button class="go" id="d-start" type="button" hidden>Dar la salida</button>
           <div class="report" id="d-report" hidden>
             <h3>Informe de la clase</h3>
             <div id="d-report-body"></div>
