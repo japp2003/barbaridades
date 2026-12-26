@@ -947,7 +947,7 @@
   function cleanPresence(p) {
     p = p && typeof p === 'object' ? p : {};
     return {
-      nick: cleanName(p.nick), obs: !!p.obs, rdy: !!p.rdy,
+      nick: cleanName(p.nick), obs: !!p.obs, rdy: !!p.rdy, off: !!p.off,
       ph: p.ph === 'race' || p.ph === 'end' ? p.ph : 'lobby',
       d: numIn(p.d, 1e5), v: numIn(p.v, 1000),
       fin: p.fin === -1 ? -1 : numIn(p.fin, 1e6) || null,
@@ -1041,7 +1041,7 @@
     $('players').classList.toggle('many', shown.length > 8);
     $('players').innerHTML = shown.map(function (p) {
       var pr = p.presence;
-      return '<li class="' + (pr.rdy ? 'rdy' : '') + '"><span>' + safe(pr.nick) + (p.isMe ? ' <small>(tú)</small>' : '') + (owner && p.peer === owner.peer ? ' <small>· elige los temas</small>' : '') + '</span><small>' + (pr.ph && pr.ph !== 'lobby' ? 'en carrera' : pr.rdy ? 'listo' : 'esperando…') + '</small></li>';
+      return '<li class="' + (pr.rdy ? 'rdy' : '') + '"><span>' + safe(pr.nick) + (p.isMe ? ' <small>(tú)</small>' : '') + (owner && p.peer === owner.peer ? ' <small>· elige los temas</small>' : '') + '</span><small>' + (pr.off ? 'sin conexión' : pr.ph && pr.ph !== 'lobby' ? 'en carrera' : pr.rdy ? 'listo' : 'esperando…') + '</small></li>';
     }).join('') || '<li><span>' + (D.obs ? 'Aún no ha entrado ningún alumno' : 'Conectando…') + '</span></li>';
     var ws = watchers();
     if (ws.length) $('players').innerHTML += ws.map(function (p) { return '<li class="obs"><span>' + safe(p.presence.nick) + (p.isMe ? ' <small>(tú)</small>' : '') + (owner && p.peer === owner.peer ? ' <small>· elige los temas</small>' : '') + '</span><small>profe, mirando</small></li>'; }).join('');
@@ -1069,12 +1069,13 @@
     else if (shown.length < 2 && !ws.length) msg = (D.ready ? 'Estás listo. ' : 'Pulsa «Estoy listo». ') + 'Pásale el código ' + D.code + ' a quien quiera jugar (hasta ' + maxP() + ').';
     else if (ws.length) msg = D.ready ? 'Estás listo. ' + safe(ws[0].presence.nick) + ' dará la salida.' : 'Pulsa «Estoy listo». La salida la da ' + safe(ws[0].presence.nick) + '.';
     else if (!D.ready) msg = 'Cuando estés listo, pulsa el botón. Salís todos a la vez cuando todos estéis listos.';
+    else if (shown.some(function (p) { return p.presence.off; })) msg = 'Esperando a que vuelva la conexión de ' + shown.filter(function (p) { return p.presence.off; }).map(function (p) { return safe(p.presence.nick); }).join(', ') + '…';
     else if (waiting.length) msg = 'Listos: ' + (shown.length - waiting.length) + ' de ' + shown.length + '. Falta: ' + waiting.map(function (p) { return safe(p.presence.nick); }).join(', ') + '.';
     else msg = 'Salimos…';
     $('d-status').innerHTML = msg;
     $('ready').disabled = (list.length > 0 && !inGame) || hostCfg.t.length === 0;
     var np = D.nr.peers().length, cn = (typeof D.nr.connected === 'function') ? D.nr.connected() : true;
-    $('d-diag').textContent = 'Conectados en la sala: ' + np + (D.nr.via ? ' · ' + D.nr.via : '') + (cn ? '' : ' · sin conexión con el servidor');
+    $('d-diag').textContent = 'Conectados en la sala: ' + np + (D.nr.via ? ' · ' + D.nr.via : '') + (cn ? '' : ' · sin conexión: reconectando…');
     $('ready').textContent = D.ready ? 'Cancelar' : 'Estoy listo';
     $('picker').style.opacity = owner && !owner.isMe ? .5 : '';
   }
@@ -1096,7 +1097,7 @@
     if (!(host.peer in D.seen)) D.seen[host.peer] = host.presence.go || null;
     // el anfitrión decide la salida cuando todos están listos y en el vestíbulo
     if (host.isMe && D.ph === 'lobby' && D.ready && shown.length >= 2 &&
-        shown.every(function (p) { return p.presence.rdy && p.presence.ph === 'lobby'; })) {
+        shown.every(function (p) { return p.presence.rdy && !p.presence.off && p.presence.ph === 'lobby'; })) {
       var gid = String(Date.now()) + Math.floor(Math.random() * 1e6);
       var seed = Math.floor(Math.random() * 4294967295);
       var cfg = effCfg();
@@ -1119,7 +1120,7 @@
     }
   }
   /* el profe da la salida a los que están listos, sin esperar al resto */
-  function readyNow() { return players().slice(0, maxP()).filter(function (p) { return p.presence.rdy && p.presence.ph === 'lobby'; }); }
+  function readyNow() { return players().slice(0, maxP()).filter(function (p) { return p.presence.rdy && !p.presence.off && p.presence.ph === 'lobby'; }); }
   function teacherGo() {
     var o = cfgOwner(), l = D.nr && D.obs ? readyNow() : [];
     if (l.length < 2 || !o || !o.isMe) return;
@@ -1149,6 +1150,7 @@
       if (!pr || pr.fin === -1) { x.gone = true; return x; }
       if (pr.fin > 0 && pr.ph === 'end') { x.fin = pr.fin; x.d = r.cfg.l; x.okc = pr.okc; x.n = pr.n; x.rep = pr.rep; r.last[id] = x; return x; }
       if (pr.ph !== 'race') { x.gone = t - r.at > 5000; return x; }   /* no salió o abandonó */
+      x.off = pr.off;
       var tr = D.track[id] || { d: 0, v: 0, at: t };
       x.d = Math.min(r.cfg.l, tr.d + tr.v / 3.6 * Math.min(3, (t - tr.at) / 1000));
       return x;
@@ -1178,7 +1180,7 @@
       $('pj-t').textContent = 'Listos: ' + n + ' de ' + l.length;
       $('pj-go').disabled = n < 2 || !o || !o.isMe || !cfgNow().t.length;
       var h = '<div class="pj-join"><span>Entra en <b>' + safe(url) + '</b>, elige tu curso, pulsa «Online» y escribe este código:</span><span class="pj-code">' + safe(D.code) + '</span></div><div class="pj-names">' +
-        l.map(function (p) { return '<span' + (p.presence.rdy && p.presence.ph === 'lobby' ? ' class="rdy"' : '') + '>' + safe(p.presence.nick) + '</span>'; }).join('') + '</div>';
+        l.map(function (p) { return '<span' + (p.presence.rdy && !p.presence.off && p.presence.ph === 'lobby' ? ' class="rdy"' : '') + '>' + safe(p.presence.nick) + '</span>'; }).join('') + '</div>';
       if (pjKey !== h) { pjKey = h; body.innerHTML = h; }
       return;
     }
@@ -1197,7 +1199,7 @@
         var e = els[x.id]; if (!e) return;
         e.style.order = i; e.className = 'pj-lane' + (x.fin ? ' fin' : x.gone ? ' gone' : '');
         e.children[0].textContent = x.gone ? '–' : (i + 1) + '.º';
-        e.children[2].textContent = x.fin ? fmt2(x.fin) : x.gone ? 'se ha ido' : Math.round(x.d) + ' m';
+        e.children[2].textContent = x.fin ? fmt2(x.fin) : x.gone ? 'se ha ido' : x.off ? 'sin conexión' : Math.round(x.d) + ' m';
         e.children[3].firstChild.style.width = x.d / r.cfg.l * 100 + '%';
       });
       return;
@@ -1314,7 +1316,7 @@
       if (pr.fin === -1) { out.push({ pid: id, name: name, gone: true, d: 0, fin: null, ab: true }); return; }
       if (pr.fin > 0) { out.push({ pid: id, name: name, d: race.total, fin: pr.fin, okc: pr.okc, n: pr.n }); return; }
       var tr = D.track[id] || { d: 0, v: 0, at: t };
-      out.push({ pid: id, name: name, d: Math.min(race.total, tr.d + tr.v / 3.6 * (t - tr.at) / 1000), v: tr.v, fin: null });
+      out.push({ pid: id, name: name, d: Math.min(race.total, tr.d + tr.v / 3.6 * Math.min(3, (t - tr.at) / 1000)), v: tr.v, fin: null });
     });
     return out;
   }
@@ -1338,6 +1340,7 @@
       if (r.fin || r.d > race.dist) rank++;
       if (!lead || r.d > lead.d || (r.fin && !lead.fin)) lead = r;
     });
+    if (D.nr && D.nr.connected && !D.nr.connected()) { el.innerHTML = '<span><b>Sin conexión.</b> Sigue jugando: te reconectamos solos…</span>'; return; }
     var active = rs.filter(function (r) { return !r.gone; }).length;
     if (!active) { el.innerHTML = '<span>Todos los rivales se han ido</span>'; return; }
     var info;

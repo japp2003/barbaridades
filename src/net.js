@@ -134,23 +134,44 @@
     return new Promise(function (resolve, reject) {
       var base = window.ROOM_WS_URL;
       if (!base || typeof WebSocket === 'undefined') { reject(fail('sin_servidor_propio')); return; }
-      var ws, done = false, alive = true, myId = null, snap = {}, mine = {}, listeners = [], errCbs = [];
-      var hb = null, lastPong = Date.now(), timer;
+      var ws = null, done = false, alive = true, myId = null, key = null, snap = {}, mine = {}, listeners = [], errCbs = [];
+      var hb = null, lastPong = Date.now(), timer, downAt = 0, tries = 0, rt = null;
+      var url = base.replace(/\/$/, '') + '/sala/' + String(name).replace(/[^a-z0-9-]/gi, '').toLowerCase();
 
       function emit() { listeners.slice().forEach(function (f) { try { f(); } catch (e) { /* nada */ } }); }
+      function stop() {
+        alive = false; clearInterval(hb); clearTimeout(rt); clearTimeout(timer);
+        window.removeEventListener('offline', onOff); window.removeEventListener('online', onOn);
+        document.removeEventListener('visibilitychange', onVis);
+      }
       function lost() {
         if (!alive) return;
-        alive = false; clearInterval(hb);
+        stop();
         errCbs.slice().forEach(function (f) { try { f(); } catch (e) { /* nada */ } });
       }
-      function ko(code) { if (done) return; done = true; clearTimeout(timer); try { ws.close(); } catch (e) { /* nada */ } reject(fail(code)); }
+      function ko(code) { if (done) return; done = true; stop(); try { ws.close(); } catch (e) { /* nada */ } reject(fail(code)); }
+
+      /* conexión caída: se reintenta durante 2 minutos con el mismo puesto; mientras, el juego sigue en local */
+      function drop() {
+        if (!alive || !done) return;
+        if (!key) { lost(); return; }   /* servidor sin reconexión */
+        var old = ws; ws = null;
+        if (old) { old.onmessage = old.onclose = old.onerror = null; try { old.close(4000, 'corte'); } catch (e) { /* nada */ } }
+        if (!downAt) { downAt = Date.now(); tries = 0; emit(); }
+        if (Date.now() - downAt > 120000) { lost(); return; }
+        clearTimeout(rt);
+        rt = setTimeout(open, Math.min(3000, 300 * Math.pow(2, tries++)));
+      }
+      function onOff() { drop(); }
+      function onOn() { if (downAt) { clearTimeout(rt); tries = 0; open(); } }
+      function onVis() { if (document.visibilityState === 'visible') { if (downAt) onOn(); else if (ws && ws.readyState !== 1) drop(); } }
 
       var nr = {
         via: 'servidor propio', max: 40,
         presence: function (patch) {
           var k;
           for (k in patch) mine[k] = patch[k];
-          if (ws && ws.readyState === 1) { try { ws.send(JSON.stringify({ t: 'p', patch: patch })); } catch (e) { /* nada */ } }
+          if (ws && ws.readyState === 1 && !downAt) { try { ws.send(JSON.stringify({ t: 'p', patch: patch })); } catch (e) { /* nada */ } }
           emit();
           return Promise.resolve();
         },
@@ -165,41 +186,55 @@
           listeners.push(fn); if (onErr) errCbs.push(onErr);
           return function () { listeners = listeners.filter(function (f) { return f !== fn; }); errCbs = errCbs.filter(function (f) { return f !== onErr; }); };
         },
-        connected: function () { return alive && !!ws && ws.readyState === 1; },
-        leave: function () { alive = false; clearInterval(hb); try { ws.close(); } catch (e) { /* nada */ } }
+        connected: function () { return alive && !downAt && !!ws && ws.readyState === 1; },
+        leave: function () { stop(); try { ws.close(1000, 'salir'); } catch (e) { /* nada */ } }
       };
 
-      timer = setTimeout(function () { ko('sin_servidor'); }, 7000);
-      try { ws = new WebSocket(base.replace(/\/$/, '') + '/sala/' + String(name).replace(/[^a-z0-9-]/gi, '').toLowerCase()); }
-      catch (e) { ko('sin_servidor'); return; }
-
-      ws.onmessage = function (ev) {
-        if (ev.data === 'pong') { lastPong = Date.now(); return; }
-        var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
-        if (!m) return;
-        if (m.t === 'llena') { ko('sala_llena'); return; }
-        if (m.t === 'hola') {
-          myId = m.id; snap = m.s || {}; delete snap[myId];
-          if (!done) {
-            done = true; clearTimeout(timer);
-            hb = setInterval(function () {
-              if (Date.now() - lastPong > 45000) { lost(); return; }
-              try { ws.send('ping'); } catch (e) { /* nada */ }
-            }, 15000);
-            resolve(nr);
-          }
-          emit();
-        } else if (m.t === 'd') {
-          Object.keys(m.d || {}).forEach(function (id) {
-            if (id === myId) return;
-            var o = snap[id] || (snap[id] = {}), k;
-            for (k in m.d[id]) o[k] = m.d[id][k];
-          });
-          emit();
-        } else if (m.t === 'x') { delete snap[m.id]; emit(); }
-      };
-      ws.onclose = function () { if (!done) ko('sin_servidor'); else lost(); };
-      ws.onerror = function () { if (!done) ko('sin_servidor'); };
+      function open() {
+        if (!alive) return;
+        clearTimeout(rt); clearTimeout(timer);
+        if (ws) { ws.onmessage = ws.onclose = ws.onerror = null; try { ws.close(4000, 'corte'); } catch (e) { /* nada */ } }
+        var w;
+        timer = setTimeout(function () { if (done) drop(); else ko('sin_servidor'); }, done ? 5000 : 7000);
+        try { w = ws = new WebSocket(url + (key ? '?id=' + myId + '&k=' + key : '')); }
+        catch (e) { if (done) drop(); else ko('sin_servidor'); return; }
+        w.onmessage = function (ev) {
+          lastPong = Date.now();
+          if (ev.data === 'pong') return;
+          var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+          if (!m) return;
+          if (m.t === 'llena') { if (done) lost(); else ko('sala_llena'); return; }
+          if (m.t === 'hola') {
+            clearTimeout(timer);
+            var back = done;
+            myId = m.id; key = m.k || null; snap = m.s || {}; delete snap[myId];
+            downAt = 0; tries = 0;
+            if (back) { try { w.send(JSON.stringify({ t: 'p', patch: mine })); } catch (e) { /* nada */ } }
+            else {
+              done = true;
+              hb = setInterval(function () {
+                if (downAt) return;
+                if (Date.now() - lastPong > 12000) { drop(); return; }
+                try { ws.send('ping'); } catch (e) { /* nada */ }
+              }, 5000);
+              resolve(nr);
+            }
+            emit();
+          } else if (m.t === 'd') {
+            Object.keys(m.d || {}).forEach(function (id) {
+              if (id === myId) return;
+              var o = snap[id] || (snap[id] = {}), k;
+              for (k in m.d[id]) o[k] = m.d[id][k];
+            });
+            emit();
+          } else if (m.t === 'x') { delete snap[m.id]; emit(); }
+        };
+        w.onclose = function () { if (w !== ws) return; if (done) drop(); else ko('sin_servidor'); };
+        w.onerror = function () { if (!done) ko('sin_servidor'); };
+      }
+      window.addEventListener('offline', onOff); window.addEventListener('online', onOn);
+      document.addEventListener('visibilitychange', onVis);
+      open();
     });
   }
   window.RoomWS = { join: join };

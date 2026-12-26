@@ -4,6 +4,7 @@
 
 const ORIGENES = ['https://japp2003.github.io', 'http://localhost', 'http://127.0.0.1'];
 const MAX_CONEXIONES = 44;   /* 40 jugadores y algún profe mirando */
+const GRACIA_MS = 20000;     /* si a alguien se le corta la conexión, se le guarda el puesto este tiempo antes de avisar de que se ha ido */
 const AGRUPAR_MS = 200;      /* los cambios se reenvían juntos: con una clase entera, uno a uno serían miles por segundo */
 const MAX_MENSAJE = 4000;
 
@@ -45,12 +46,14 @@ export class Room {
     this.state = state;
     this.pend = {};
     this.reloj = null;
+    this.ausentes = {};   /* id -> { p, reloj } de quien ha perdido la conexión hace poco */
     this.state.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
 
   /* Estado de todos los jugadores, reconstruido de los sockets (sobrevive a la hibernación). */
   jugadores() {
     const out = {};
+    for (const id of Object.keys(this.ausentes)) out[id] = this.ausentes[id].p;
     for (const ws of this.state.getWebSockets()) {
       const a = ws.deserializeAttachment();
       if (a && a.id) out[a.id] = a.p || {};
@@ -109,7 +112,10 @@ export class Room {
 
   async fetch(request) {
     if (new URL(request.url).pathname.startsWith('/clase/')) return this.clase(request);
-    const vivos = this.state.getWebSockets().length;
+    /* vuelta de un jugador desconectado: con su id y su clave recupera el mismo puesto */
+    const q = new URL(request.url).searchParams, vuelve = q.get('id');
+    if (vuelve && /^p\d{8}$/.test(vuelve) && q.get('k') === await this.clave(vuelve)) return this.volver(vuelve);
+    const vivos = this.state.getWebSockets().length + Object.keys(this.ausentes).length;
     if (vivos >= MAX_CONEXIONES) {   /* se avisa por el propio socket: el navegador no deja leer un error HTTP aquí */
       const [c, s] = Object.values(new WebSocketPair());
       s.accept();
@@ -126,7 +132,36 @@ export class Room {
     const [cliente, servidor] = Object.values(par);
     this.state.acceptWebSocket(servidor);
     servidor.serializeAttachment({ id, p: {} });
-    servidor.send(JSON.stringify({ t: 'hola', id, s: this.jugadores() }));
+    servidor.send(JSON.stringify({ t: 'hola', id, k: await this.clave(id), s: this.jugadores() }));
+    return new Response(null, { status: 101, webSocket: cliente });
+  }
+
+  /* clave de reconexión de un jugador, derivada de un secreto propio de la sala */
+  async clave(id) {
+    let sec = await this.state.storage.get('sec');
+    if (!sec) { sec = crypto.randomUUID(); await this.state.storage.put('sec', sec); }
+    const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sec + id)));
+    return [...h.slice(0, 16)].map((x) => x.toString(16).padStart(2, '0')).join('');
+  }
+
+  async volver(id) {
+    const k = await this.clave(id);
+    let p = {};
+    const au = this.ausentes[id];
+    if (au) { clearTimeout(au.reloj); p = au.p; delete this.ausentes[id]; }
+    for (const ws of this.state.getWebSockets()) {   /* conexión antigua que aún no se había dado por muerta */
+      const a = ws.deserializeAttachment();
+      if (!a || a.id !== id) continue;
+      p = a.p || p;
+      ws.serializeAttachment({});
+      try { ws.close(1000, 'sustituida'); } catch (e) { /* ya cerrada */ }
+    }
+    p.off = false;
+    const [cliente, servidor] = Object.values(new WebSocketPair());
+    this.state.acceptWebSocket(servidor);
+    servidor.serializeAttachment({ id, p });
+    servidor.send(JSON.stringify({ t: 'hola', id, k, s: this.jugadores() }));
+    this.difundir({ t: 'd', d: { [id]: { off: false } } }, servidor);
     return new Response(null, { status: 101, webSocket: cliente });
   }
 
@@ -150,7 +185,7 @@ export class Room {
     try { m = JSON.parse(mensaje); } catch (e) { return; }
     if (!m || m.t !== 'p' || typeof m.patch !== 'object' || m.patch === null) return;
     const a = ws.deserializeAttachment();
-    if (!a) return;
+    if (!a || !a.id) return;
     const p = a.p || {};
     for (const k of Object.keys(m.patch).slice(0, 30)) p[k] = m.patch[k];
     try { ws.serializeAttachment({ id: a.id, p }); } catch (e) { /* estado demasiado grande: se reenvía igualmente */ }
@@ -159,12 +194,22 @@ export class Room {
     else if (!this.reloj) this.reloj = setTimeout(() => this.vaciar(), AGRUPAR_MS);
   }
 
-  async webSocketClose(ws) {
+  async webSocketClose(ws, codigo) {
     const a = ws.deserializeAttachment();
     try { ws.close(); } catch (e) { /* nada */ }
-    if (a && a.id) delete this.pend[a.id];
-    if (a && a.id) this.difundir({ t: 'x', id: a.id }, ws);
+    if (!a || !a.id) return;
+    ws.serializeAttachment({});   /* que no cuente dos veces si llegan error y cierre */
+    if (codigo === 1000 || codigo === 1005) { this.fuera(a.id); return; }   /* ha pulsado «Salir» */
+    const p = Object.assign(a.p || {}, { off: true });
+    this.ausentes[a.id] = { p, reloj: setTimeout(() => this.fuera(a.id), GRACIA_MS) };
+    this.difundir({ t: 'd', d: { [a.id]: { off: true } } }, ws);
   }
 
-  async webSocketError(ws) { await this.webSocketClose(ws); }
+  fuera(id) {
+    delete this.ausentes[id];
+    delete this.pend[id];
+    this.difundir({ t: 'x', id });
+  }
+
+  async webSocketError(ws) { await this.webSocketClose(ws, 1006); }
 }
