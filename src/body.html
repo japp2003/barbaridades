@@ -81,6 +81,7 @@
           <p class="hintp" id="d-diag"></p>
           <button class="go" id="ready" type="button">Estoy listo</button>
           <button class="go" id="d-start" type="button" hidden>Dar la salida</button>
+          <button class="btn" id="d-proj" type="button" hidden>Abrir vista de proyector</button>
           <div class="report" id="d-report" hidden>
             <h3>Informe de la clase</h3>
             <div id="d-report-body"></div>
@@ -158,6 +159,18 @@
       <div class="qtext" id="q-text" aria-live="polite">Prepárate</div>
       <div class="opts" id="opts"></div>
       <div class="fb" id="fb" aria-live="assertive"></div>
+    </div>
+  </section>
+
+  <section id="s-proj" hidden>
+    <div class="pj-h"><h1 id="pj-t"></h1><span class="pj-clock" id="pj-clock"></span></div>
+    <div id="pj-body"></div>
+    <div class="actions">
+      <button class="btn main" id="pj-go" type="button">Dar la salida</button>
+      <button class="btn main" id="pj-sum" type="button">Terminar y ver resumen</button>
+      <button class="btn main" id="pj-again" type="button">Otra carrera</button>
+      <button class="btn" id="pj-full" type="button">Pantalla completa</button>
+      <button class="btn" id="pj-exit" type="button">Salir del proyector</button>
     </div>
   </section>
 

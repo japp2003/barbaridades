@@ -331,6 +331,34 @@ table.rep th { font-size: .78rem; text-transform: uppercase; letter-spacing: .06
 #custom-text { width: 100%; box-sizing: border-box; font: inherit; font-size: .9rem; background: var(--panel); color: var(--ink); border: 1.5px solid var(--line); border-radius: 6px; padding: 8px; }
 .rooms { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0; }
 code { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 1px 5px; font-size: .85em; }
+/* ---------- proyector ---------- */
+body.proj .wrap { max-width: 1500px; }
+body.proj .top, body.proj .tbar { display: none !important; }
+#s-proj { background: var(--bg); display: flex; flex-direction: column; gap: 22px; }
+#s-proj:fullscreen { padding: 32px 40px; overflow: auto; }
+.pj-h { display: flex; justify-content: space-between; align-items: baseline; gap: 20px; }
+.pj-clock { font-family: var(--f-display); font-weight: 700; font-size: clamp(2rem, 4vw, 3.6rem); font-variant-numeric: tabular-nums; }
+.pj-join { display: grid; gap: 6px; background: var(--asphalt); color: var(--hud-ink); border-radius: 6px; padding: 24px 28px; margin-bottom: 18px; font-size: clamp(1.1rem, 2vw, 1.8rem); }
+.pj-code { font-family: var(--f-display); font-weight: 700; font-size: clamp(3.5rem, 11vw, 9rem); line-height: 1; letter-spacing: .08em; text-transform: none; }
+.pj-names { display: flex; flex-wrap: wrap; gap: 10px; font-size: clamp(1rem, 1.6vw, 1.4rem); }
+.pj-names span { border: 2px solid var(--line); border-radius: 6px; padding: 6px 14px; font-weight: 600; color: var(--muted); }
+.pj-names .rdy { border-color: var(--good); color: var(--ink); }
+.pj-names .rdy::before { content: '✓ '; color: var(--good); }
+.pj-lanes { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px 26px; }
+.pj-lane { display: grid; grid-template-columns: 2.4em minmax(0, 1fr) auto; align-items: center; gap: 2px 10px; font-size: clamp(1rem, 1.5vw, 1.4rem); font-weight: 600; font-variant-numeric: tabular-nums; }
+.pj-lane .p { font-family: var(--f-display); font-weight: 700; }
+.pj-lane .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pj-lane .bar { grid-column: 1 / -1; }
+.pj-lane .bar i { transition: width .5s linear; background: var(--accent); }
+.pj-lane.fin .bar i { background: var(--good); }
+.pj-lane.gone { opacity: .45; }
+.pj-pod { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 22px; }
+.pj-pod div { background: var(--asphalt); color: var(--hud-ink); border-radius: 6px; padding: 14px 18px; font-size: clamp(1.2rem, 2.2vw, 2rem); font-weight: 600; overflow-wrap: anywhere; }
+.pj-pod b { font-family: var(--f-display); color: var(--gold); margin-right: .4em; }
+.pj-pod small { display: block; color: var(--hud-muted); font-size: .65em; }
+.pj-miss { display: grid; gap: 14px; margin-top: 12px; }
+.pj-miss .miss-q { font-size: clamp(1.4rem, 2.6vw, 2.3rem); }
+.pj-miss .miss-a, .pj-miss .miss-e { font-size: clamp(1.1rem, 1.8vw, 1.6rem); }
 .swatches { display: flex; flex-wrap: wrap; gap: 10px; margin: 6px 0 12px; }
 .sw { width: 38px; height: 38px; border-radius: 50%; border: 2px solid var(--line); cursor: pointer; padding: 0; }
 .sw[aria-checked="true"] { outline: 3px solid var(--ink); outline-offset: 2px; }
@@ -434,6 +462,7 @@ body:not(.teacher-mode) .tonly { display: none !important; }
           <p class="hintp" id="d-diag"></p>
           <button class="go" id="ready" type="button">Estoy listo</button>
           <button class="go" id="d-start" type="button" hidden>Dar la salida</button>
+          <button class="btn" id="d-proj" type="button" hidden>Abrir vista de proyector</button>
           <div class="report" id="d-report" hidden>
             <h3>Informe de la clase</h3>
             <div id="d-report-body"></div>
@@ -511,6 +540,18 @@ body:not(.teacher-mode) .tonly { display: none !important; }
       <div class="qtext" id="q-text" aria-live="polite">Prepárate</div>
       <div class="opts" id="opts"></div>
       <div class="fb" id="fb" aria-live="assertive"></div>
+    </div>
+  </section>
+
+  <section id="s-proj" hidden>
+    <div class="pj-h"><h1 id="pj-t"></h1><span class="pj-clock" id="pj-clock"></span></div>
+    <div id="pj-body"></div>
+    <div class="actions">
+      <button class="btn main" id="pj-go" type="button">Dar la salida</button>
+      <button class="btn main" id="pj-sum" type="button">Terminar y ver resumen</button>
+      <button class="btn main" id="pj-again" type="button">Otra carrera</button>
+      <button class="btn" id="pj-full" type="button">Pantalla completa</button>
+      <button class="btn" id="pj-exit" type="button">Salir del proyector</button>
     </div>
   </section>
 
@@ -16918,7 +16959,8 @@ function drawScene(view, S) {
   /* ---------- pantallas ---------- */
   var hero = null, heroRun = false, heroT = 0, heroLast = 0, heroTok = 0, race = null, view = null;
   function show(id) {
-    ['s-course', 's-start', 's-race', 's-end'].forEach(function (i) { $(i).hidden = (i !== id); });
+    ['s-course', 's-start', 's-race', 's-end', 's-proj'].forEach(function (i) { $(i).hidden = (i !== id); });
+    document.body.classList.toggle('proj', id === 's-proj');
     heroRun = false;
     if (id !== 's-race') Snd.engineStop();
     applyTeacher();
@@ -17465,7 +17507,7 @@ function drawScene(view, S) {
       var e = r.b[k];
       if (own(TOPICS, k) && Array.isArray(e)) { var n = numIn(e[1], 9999); b[k] = [Math.min(n, numIn(e[0], 9999)), n]; }
     });
-    return { b: b, m: (Array.isArray(r.m) ? r.m : []).slice(0, 6).map(function (q) { return String(q).slice(0, 120); }) };
+    return { b: b, i: (Array.isArray(r.i) ? r.i : []).slice(0, 80).map(function (x) { return Math.floor(numIn(x, 999)); }), m: (Array.isArray(r.m) ? r.m : []).slice(0, 6).map(function (q) { return String(q).slice(0, 120); }) };
   }
   function cleanPresence(p) {
     p = p && typeof p === 'object' ? p : {};
@@ -17574,6 +17616,7 @@ function drawScene(view, S) {
     $('d-report').hidden = !D.obs;
     $('ready').hidden = !!D.obs;
     $('d-start').hidden = !D.obs;
+    $('d-proj').hidden = !D.obs;
     if (D.obs) {
       $('d-report-body').innerHTML = reportHTML(list.slice(0, maxP()), true);
       $('d-status').innerHTML = list.length < 2 ? 'Pásales el código ' + D.code + ' a tus alumnos. Cuando pulsen «Estoy listo», tú das la salida.' : 'Alumnos listos: ' + readyNow().length + ' de ' + Math.min(list.length, maxP()) + '. Los que no estén listos se quedan esperando a la siguiente.';
@@ -17642,11 +17685,107 @@ function drawScene(view, S) {
   }
   /* el profe da la salida a los que están listos, sin esperar al resto */
   function readyNow() { return players().slice(0, maxP()).filter(function (p) { return p.presence.rdy && p.presence.ph === 'lobby'; }); }
-  $('d-start').addEventListener('click', function () {
+  function teacherGo() {
     var o = cfgOwner(), l = D.nr && D.obs ? readyNow() : [];
     if (l.length < 2 || !o || !o.isMe) return;
-    D.nr.presence({ go: String(Date.now()) + Math.floor(Math.random() * 1e6), seed: Math.floor(Math.random() * 4294967295), gcfg: cfgNow(), plist: l.map(function (p) { return p.peer; }) });
-  });
+    var c = cfgNow(), seed = Math.floor(Math.random() * 4294967295), names = {};
+    l.forEach(function (p) { names[p.peer] = p.presence.nick; });
+    D.run = { cfg: c, seed: seed, pids: Object.keys(names), names: names, at: performance.now() + 2250, sum: false, last: {} };
+    D.nr.presence({ go: String(Date.now()) + Math.floor(Math.random() * 1e6), seed: seed, gcfg: c, plist: D.run.pids });
+    pjRender();
+  }
+  $('d-start').addEventListener('click', teacherGo);
+
+  /* ---------- vista de proyector (profe) ---------- */
+  var pjTimer = null, pjKey = '';
+  function pjOpen() { return !$('s-proj').hidden; }
+  function pjClose() {
+    clearInterval(pjTimer); pjTimer = null;
+    try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) { /* nada */ }
+    if (pjOpen()) show('s-start');
+  }
+  /* situación de cada alumno de la carrera; si alguien se va tras llegar a meta, se conserva su resultado */
+  function pjRows() {
+    var r = D.run, t = performance.now(), by = {};
+    players().forEach(function (p) { by[p.peer] = p.presence; });
+    return r.pids.map(function (id) {
+      var pr = by[id], L = r.last[id], x = { id: id, name: r.names[id], d: 0, fin: null, gone: false };
+      if (L) return L;
+      if (!pr || pr.fin === -1) { x.gone = true; return x; }
+      if (pr.fin > 0 && pr.ph === 'end') { x.fin = pr.fin; x.d = r.cfg.l; x.okc = pr.okc; x.n = pr.n; x.rep = pr.rep; r.last[id] = x; return x; }
+      if (pr.ph !== 'race') { x.gone = t - r.at > 5000; return x; }   /* no salió o abandonó */
+      var tr = D.track[id] || { d: 0, v: 0, at: t };
+      x.d = Math.min(r.cfg.l, tr.d + tr.v / 3.6 * Math.min(3, (t - tr.at) / 1000));
+      return x;
+    }).sort(function (a, b) { return (a.fin ? 0 : a.gone ? 2 : 1) - (b.fin ? 0 : b.gone ? 2 : 1) || (a.fin ? a.fin - b.fin : b.d - a.d); });
+  }
+  /* las preguntas más falladas: se rehace la misma baraja (misma semilla) para tener respuesta y explicación */
+  function topMisses(rows, max) {
+    var c = {}, seen = {}, big = -1;
+    rows.forEach(function (x) {
+      if (!x.rep) return;
+      x.rep.i.forEach(function (i) { if (i < x.n) { c[i] = (c[i] || 0) + 1; big = Math.max(big, i); } });
+      for (var j = 0; j < x.n; j++) seen[j] = (seen[j] || 0) + 1;
+    });
+    var deck = seeded(makeDeck(D.run.cfg.t, { noProb: true }), D.run.seed), qs = [];
+    for (var i = 0; i <= big; i++) qs.push(deck.next());
+    return Object.keys(c).sort(function (a, b) { return c[b] - c[a] || a - b; }).slice(0, max).map(function (k) { return { q: qs[k], c: c[k], n: seen[k] }; });
+  }
+  function pjRender() {
+    if (!pjOpen() || !D.nr) return;
+    var r = D.run, body = $('pj-body'), st = !r ? 'lobby' : r.sum ? 'sum' : 'race', rows = r ? pjRows() : [];
+    if (st === 'race' && rows.every(function (x) { return x.fin || x.gone; })) { r.sum = true; st = 'sum'; }
+    $('pj-go').hidden = st !== 'lobby'; $('pj-sum').hidden = st !== 'race'; $('pj-again').hidden = st !== 'sum';
+    $('pj-clock').textContent = st === 'race' ? fmt(Math.max(0, performance.now() - r.at) / 1000) : '';
+    if (st === 'lobby') {
+      var l = players().slice(0, maxP()), n = readyNow().length, o = cfgOwner(), url = '';
+      try { url = (window.location.host + window.location.pathname).replace(/index\.html$/, '').replace(/\/$/, ''); } catch (e) { /* nada */ }
+      $('pj-t').textContent = 'Listos: ' + n + ' de ' + l.length;
+      $('pj-go').disabled = n < 2 || !o || !o.isMe || !cfgNow().t.length;
+      var h = '<div class="pj-join"><span>Entra en <b>' + safe(url) + '</b>, elige tu curso, pulsa «Online» y escribe este código:</span><span class="pj-code">' + safe(D.code) + '</span></div><div class="pj-names">' +
+        l.map(function (p) { return '<span' + (p.presence.rdy && p.presence.ph === 'lobby' ? ' class="rdy"' : '') + '>' + safe(p.presence.nick) + '</span>'; }).join('') + '</div>';
+      if (pjKey !== h) { pjKey = h; body.innerHTML = h; }
+      return;
+    }
+    if (st === 'race') {
+      var fin = rows.filter(function (x) { return x.fin; }).length;
+      $('pj-t').textContent = fin ? 'En meta: ' + fin + ' de ' + rows.length : r.cfg.l + ' metros';
+      if (pjKey !== 'race' + r.seed) {
+        pjKey = 'race' + r.seed;
+        var cols = window.innerWidth < 760 ? 1 : rows.length > 24 ? 3 : rows.length > 10 ? 2 : 1;
+        body.innerHTML = '<div class="pj-lanes" style="grid-template-rows:repeat(' + Math.ceil(rows.length / cols) + ',auto)">' + rows.map(function (x) {
+          return '<div class="pj-lane" data-p="' + safe(x.id).replace(/"/g, '') + '"><span class="p"></span><span class="n">' + safe(x.name) + '</span><span class="t"></span><span class="bar"><i></i></span></div>';
+        }).join('') + '</div>';
+      }
+      var els = {}; Array.prototype.forEach.call(body.firstChild.children, function (e) { els[e.getAttribute('data-p')] = e; });
+      rows.forEach(function (x, i) {
+        var e = els[x.id]; if (!e) return;
+        e.style.order = i; e.className = 'pj-lane' + (x.fin ? ' fin' : x.gone ? ' gone' : '');
+        e.children[0].textContent = x.gone ? '–' : (i + 1) + '.º';
+        e.children[2].textContent = x.fin ? fmt2(x.fin) : x.gone ? 'se ha ido' : Math.round(x.d) + ' m';
+        e.children[3].firstChild.style.width = x.d / r.cfg.l * 100 + '%';
+      });
+      return;
+    }
+    $('pj-t').textContent = 'Fin de la carrera';
+    var done = rows.filter(function (x) { return x.fin; }), ok = 0, tot = 0;
+    if (pjKey === 'sum' + r.seed + '-' + done.length) return;   /* si alguien llega más tarde, se actualiza */
+    pjKey = 'sum' + r.seed + '-' + done.length;
+    done.forEach(function (x) { ok += x.okc; tot += x.n; });
+    var ms = topMisses(done, 3);
+    body.innerHTML = '<div class="pj-pod">' + done.slice(0, 3).map(function (x, i) {
+      return '<div><b>' + (i + 1) + '.º</b>' + safe(x.name) + '<small>' + fmt2(x.fin) + ' · ' + x.okc + '/' + x.n + ' aciertos</small></div>';
+    }).join('') + '</div><p class="lead">' + (done.length ? 'La clase ha acertado el ' + pctS(ok, tot) + ' de las preguntas.' : 'Nadie ha llegado a la meta.') + '</p>' +
+      (ms.length ? '<h2>Para comentar en clase</h2><div class="pj-miss">' + ms.map(function (m) {
+        return '<div class="miss-item"><span class="miss-t">' + TOPICS[m.q.t] + ' · la han fallado ' + m.c + ' de ' + m.n + '</span><div class="miss-q">' + R(m.q.q) + '</div><div class="miss-a">Correcta: <b>' + R(m.q.a) + '</b></div><div class="miss-e">' + R(m.q.e) + '</div></div>';
+      }).join('') + '</div>' : done.length ? '<p class="lead">¡Ni un solo fallo!</p>' : '');
+  }
+  $('d-proj').addEventListener('click', function () { show('s-proj'); pjKey = ''; pjRender(); clearInterval(pjTimer); pjTimer = setInterval(pjRender, 400); });
+  $('pj-go').addEventListener('click', teacherGo);
+  $('pj-sum').addEventListener('click', function () { if (D.run) { D.run.sum = true; pjRender(); } });
+  $('pj-again').addEventListener('click', function () { D.run = null; pjRender(); });
+  $('pj-exit').addEventListener('click', pjClose);
+  $('pj-full').addEventListener('click', function () { try { if (document.fullscreenElement) document.exitFullscreen(); else $('s-proj').requestFullscreen(); } catch (e) { /* no disponible */ } });
 
   function launchDuel(cfg, seed, plist, myPid) {
     var names = {};
@@ -17682,7 +17821,8 @@ function drawScene(view, S) {
   function duelLeave() {
     if (D.unsub) { try { D.unsub(); } catch (e) { /* nada */ } }
     if (D.nr) { try { D.nr.leave(); } catch (e) { /* nada */ } }
-    D.nr = null; D.unsub = null; D.ready = false; D.ph = 'lobby';
+    D.nr = null; D.unsub = null; D.ready = false; D.ph = 'lobby'; D.run = null;
+    pjClose();
     renderLobby();
   }
   function duelBackToLobby() {
@@ -17722,6 +17862,8 @@ function drawScene(view, S) {
     });
     var rp = { b: b, m: m.slice(0, 6) };
     while (JSON.stringify(rp).length > 700 && rp.m.length) rp.m.pop();
+    /* posición de cada fallo en la carrera: todos tienen las mismas preguntas en el mismo orden */
+    rp.i = []; race.log.forEach(function (x, i) { if (!x.ok && rp.i.length < 80) rp.i.push(i); });
     D.nr.presence({ d: race.total, v: 0, fin: race.finalT, ph: 'end', okc: ok, n: race.log.length, rep: rp });
   }
 
